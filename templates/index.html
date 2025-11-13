@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TODO List</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background-color: #f5f5f5;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 30px;
+        }
+
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+
+        .task-form {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #495057;
+        }
+
+        input, textarea, select {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e9ecef;
+            border-radius: 5px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+
+        input:focus, textarea:focus, select:focus {
+            outline: none;
+            border-color: #3498db;
+        }
+
+        textarea {
+            height: 80px;
+            resize: vertical;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 15px;
+        }
+
+        .form-row .form-group {
+            flex: 1;
+        }
+
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background: #2980b9;
+        }
+
+        .btn-danger {
+            background: #e74c3c;
+        }
+
+        .btn-danger:hover {
+            background: #c0392b;
+        }
+
+        .btn-success {
+            background: #27ae60;
+        }
+
+        .btn-success:hover {
+            background: #219a52;
+        }
+
+        .task-list {
+            space-y: 15px;
+        }
+
+        .task-item {
+            background: white;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;
+            transition: all 0.3s;
+        }
+
+        .task-item:hover {
+            border-color: #3498db;
+            box-shadow: 0 2px 8px rgba(52, 152, 219, 0.2);
+        }
+
+        .task-item.done {
+            background: #f8f9fa;
+            border-color: #28a745;
+            opacity: 0.8;
+        }
+
+        .task-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 10px;
+        }
+
+        .task-title {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #2c3e50;
+            margin-right: 15px;
+        }
+
+        .task-item.done .task-title {
+            text-decoration: line-through;
+            color: #6c757d;
+        }
+
+        .priority {
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            font-weight: bold;
+            color: white;
+        }
+
+        .priority-1 { background: #e74c3c; }
+        .priority-2 { background: #f39c12; }
+        .priority-3 { background: #27ae60; }
+
+        .task-details {
+            color: #6c757d;
+            margin-bottom: 10px;
+            white-space: pre-wrap;
+        }
+
+        .task-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9em;
+            color: #6c757d;
+            margin-top: 15px;
+        }
+
+        .task-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .task-actions button {
+            padding: 8px 15px;
+            font-size: 14px;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #6c757d;
+            padding: 40px;
+            font-style: italic;
+        }
+
+        .date {
+            font-family: monospace;
+            background: #f8f9fa;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>TODO LIST</h1>
+
+        <!-- Форма добавления задачи -->
+        <form class="task-form" method="post" action="/tasks/create">
+            <div class="form-group">
+                <label for="title">Название задачи</label>
+                <input type="text" id="title" name="title" required minlength="3"
+                       placeholder="Что нужно сделать?">
+            </div>
+
+            <div class="form-group">
+                <label for="details">Описание</label>
+                <textarea id="details" name="details"
+                         placeholder="Дополнительные детали..."></textarea>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="priority">Приоритет</label>
+                    <select id="priority" name="priority">
+                        <option value="1" selected>Высокий</option>
+                        <option value="2">Средний</option>
+                        <option value="3">Низкий</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="due_date">Срок выполнения</label>
+                    <input type="datetime-local" id="due_date" name="due_date">
+                </div>
+            </div>
+            <div style="text-align: center; margin-top: 20px">
+                <button type="submit" class="btn-success">Добавить задачу</button>
+            </div>
+        </form>
+
+        <!-- Список задач -->
+        <div class="task-list">
+            {% if tasks %}
+                {% for task in tasks %}
+                <div class="task-item {% if task.is_done %}done{% endif %}">
+                    <div class="task-header">
+                        <span class="task-title">{{ task.title }}</span>
+                        <span class="priority priority-{{ task.priority }}">
+                            {% if task.priority == 1 %}Высокий
+                            {% elif task.priority == 2 %}Средний
+                            {% else %}Низкий{% endif %}
+                        </span>
+                    </div>
+
+                    {% if task.details %}
+                    <div class="task-details">{{ task.details }}</div>
+                    {% endif %}
+
+                    <div class="task-meta">
+                        <div>
+                            Создано: <span class="date">{{ task.created_at[:16] }}</span>
+                            {% if task.updated_at %}
+                            | Обновлено: <span class="date">{{ task.updated_at[:16] }}</span>
+                            {% endif %}
+                            {% if task.due_date %}
+                            | Срок: <span class="date">{{ task.due_date[:16] }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="task-actions">
+                        <form method="post" action="/tasks/{{ task.id }}/toggle" style="display: inline;">
+                            <button type="submit" class="{% if task.is_done %}btn-danger{% else %}btn-success{% endif %}">
+                                {% if task.is_done %}Отметить невыполненной{% else %}Выполнить{% endif %}
+                            </button>
+                        </form>
+
+                        <form method="post" action="/tasks/{{ task.id }}/delete" style="display: inline;">
+                            <button type="submit" class="btn-danger"
+                                    onclick="return confirm('Удалить задачу?')">Удалить</button>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="empty-state">
+                    Пока нет задач! Добавьте первую задачу выше.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>
