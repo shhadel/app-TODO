@@ -9,6 +9,8 @@ from sqlalchemy.orm import declarative_base, mapped_column, Mapped, Session
 from sqlalchemy.types import Integer, String, Float, Boolean
 import datetime
 import os
+from pydantic import BaseModel, Field, field_validator, ConfigDict
+from datetime import datetime
 
 DATABASE_URL = "sqlite:///lab.db"
 engine = create_engine(DATABASE_URL, echo=False, future=True)
@@ -16,14 +18,75 @@ Base = declarative_base()
 
 templates = Jinja2Templates(directory="templates")
 
+
+# Pydantic модели для валидации данных
+
+class TaskBase(BaseModel):
+    """Базовая модель задачи с общими полями"""
+    title: str = Field(..., min_length=3, max_length=200, description="Название задачи")
+    details: Optional[str] = Field(None, max_length=1000, description="Подробное описание")
+    priority: int = Field(1, ge=1, le=3, description="Приоритет (1-3)")
+    due_date: Optional[str] = Field(None, description="Срок выполнения в формате ISO 8601")
+
+    @field_validator('due_date')
+    @classmethod
+    def validate_due_date(cls, v):
+        if v is not None:
+            try:
+                # Пробуем преобразовать строку в datetime
+                datetime.fromisoformat(v.replace('Z', '+00:00'))
+            except ValueError:
+                raise ValueError('Некорректный формат даты. Используйте ISO 8601')
+        return v
+
+
+class TaskCreate(TaskBase):
+    """Модель для создания новой задачи"""
+    is_done: bool = Field(False, description="Статус выполнения")
+
+
+class TaskUpdate(BaseModel):
+    """Модель для обновления задачи (все поля опциональны)"""
+    title: Optional[str] = Field(None, min_length=3, max_length=200)
+    details: Optional[str] = Field(None, max_length=1000)
+    is_done: Optional[bool] = None
+    priority: Optional[int] = Field(None, ge=1, le=3)
+    due_date: Optional[str] = Field(None)
+
+    @field_validator('due_date')
+    @classmethod
+    def validate_due_date(cls, v):
+        if v is not None:
+            try:
+                datetime.fromisoformat(v.replace('Z', '+00:00'))
+            except ValueError:
+                raise ValueError('Некорректный формат даты. Используйте ISO 8601')
+        return v
+
+
+class TaskResponse(BaseModel):
+    """Модель для ответа API (чтение данных)"""
+    model_config = ConfigDict(from_attributes=True)  # Позволяет создавать из SQLAlchemy объектов
+
+    id: int
+    title: str
+    details: Optional[str]
+    is_done: bool
+    priority: int
+    due_date: Optional[str]
+    created_at: str
+    updated_at: Optional[str]
+
+
+# SQLAlchemy модель (остаётся без изменений)
 class Task(Base):
     __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
-    details : Mapped[str] = mapped_column(String, nullable=True)
+    details: Mapped[str] = mapped_column(String, nullable=True)
     is_done: Mapped[bool] = mapped_column(Boolean, default=False)
-    priority: Mapped[int] = mapped_column(Integer, default = 1)
+    priority: Mapped[int] = mapped_column(Integer, default=1)
     due_date: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
     updated_at: Mapped[Optional[str]] = mapped_column(String, nullable=True)
@@ -40,37 +103,14 @@ class Task(Base):
             "updated_at": self.updated_at,
         }
 
+
 # Создаём таблицу, если нет
 Base.metadata.create_all(engine)
 
 app = FastAPI(title="TODO list")
 
-def validate_task(data: Dict[str, Any], is_update: bool = False):
-    errors = []
-    #валидации
-    if not is_update or "title" in data:
-        title = data.get("title", "").strip()
-        if not title or len(title) < 3:
-            errors.append("Заголовок должен содержать не менее трех символов")
 
-    if "priority" in data and data["priority"] not in [1, 2, 3]:
-        errors.append("Допускаются только знач ения 1, 2,3")
-
-    if "is_done" in data and not isinstance(data["is_done"], bool):
-        errors.append("'is_done' не является логическим значением")
-
-    if "due_date" in data and data["due_date"]:
-        try:
-            datetime.datetime.fromisoformat(data["due_date"].replace('Z', '+00:00'))
-        except ValueError:
-            errors.append("Должно быть в формате ISO 8601")
-
-    if "details" in data and data["details"] is not None and not isinstance(data["details"], str):
-        errors.append("Должно быть строкой или NULL")
-
-    if errors:
-        raise HTTPException(status_code=400, detail="; ".join(errors))
-
+# Убираем старую функцию validate_task, так как её заменяют Pydantic модели
 
 @app.get("/", response_class=HTMLResponse)
 def read_root(request: Request):
@@ -94,23 +134,22 @@ def create_task_from_form(
         due_date: str = Form(None)
 ):
     """Создание задачи из формы"""
-    task_data = {
-        "title": title,
-        "details": details,
-        "priority": priority,
-        "due_date": due_date,
-        "is_done": False
-    }
-
-    validate_task(task_data)
-
-    now = datetime.datetime.now().isoformat()
-    task = Task(
-        title=title.strip(),
+    # Используем Pydantic модель для валидации
+    task_data = TaskCreate(
+        title=title,
         details=details,
-        is_done=False,
         priority=priority,
         due_date=due_date,
+        is_done=False
+    )
+
+    now = datetime.now().isoformat()
+    task = Task(
+        title=task_data.title.strip(),
+        details=task_data.details,
+        is_done=task_data.is_done,
+        priority=task_data.priority,
+        due_date=task_data.due_date,
         created_at=now,
         updated_at=None
     )
@@ -129,7 +168,7 @@ def toggle_task(task_id: int):
         task = session.get(Task, task_id)
         if task:
             task.is_done = not task.is_done
-            task.updated_at = datetime.datetime.now().isoformat()
+            task.updated_at = datetime.now().isoformat()
             session.commit()
 
     return RedirectResponse("/", status_code=303)
@@ -151,22 +190,23 @@ def delete_task_from_form(task_id: int):
 def health():
     return {"status": "ok"}
 
-@app.get("/tasks")
+
+@app.get("/tasks", response_model=List[TaskResponse])
 def list_tasks(
-    q: Optional[str] = Query(None, description="поиск по названию/описанию"),
-    is_done: Optional[bool] = Query(None, description="фильтр по статусу выполнения"),
-    priority: Optional[int] = Query(None, description="фильтр по приоритету"),
-    due_before: Optional[str] = Query(None, description="задачи до определенной даты"),
-    due_after: Optional[str] = Query(None, description="задачи после определенной даты"),
-    sort: str = Query("created_at", description="поле для сортировки"),
-    order: Optional[str] = Query("asc", description="порядок сортировки: asc или desc"),
-    offset: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
+        q: Optional[str] = Query(None, description="поиск по названию/описанию"),
+        is_done: Optional[bool] = Query(None, description="фильтр по статусу выполнения"),
+        priority: Optional[int] = Query(None, description="фильтр по приоритету"),
+        due_before: Optional[str] = Query(None, description="задачи до определенной даты"),
+        due_after: Optional[str] = Query(None, description="задачи после определенной даты"),
+        sort: str = Query("created_at", description="поле для сортировки"),
+        order: Optional[str] = Query("asc", description="порядок сортировки: asc или desc"),
+        offset: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=100),
 ):
     with Session(engine) as session:
         stmt = select(Task)
 
-        #фильтры
+        # фильтры
         if q:
             ql = f"%{q.lower()}%"
             stmt = stmt.where((Task.title.ilike(ql) | Task.details.ilike(ql)))
@@ -182,7 +222,7 @@ def list_tasks(
         if due_after:
             stmt = stmt.where(Task.due_date >= due_after)
 
-        #сортировка
+        # сортировка
         sort_column = getattr(Task, sort)
         if order == "desc":
             sort_column = sort_column.desc()
@@ -191,27 +231,29 @@ def list_tasks(
         stmt = stmt.offset(offset).limit(limit)
         tasks = session.scalars(stmt).all()
 
-        return [task.to_dict() for task in tasks]
+        return tasks  # Pydantic автоматически преобразует через response_model
 
-@app.get("/tasks/{task_id}")
+
+@app.get("/tasks/{task_id}", response_model=TaskResponse)
 def get_task(task_id: int = Path(ge=1)):
     with Session(engine) as session:
         task = session.get(Task, task_id)
         if not task:
             raise HTTPException(404, "Задача не нашлась")
-        return task.to_dict()
+        return task
 
-@app.post("/tasks", status_code=status.HTTP_201_CREATED)
-def create_task(payload: Dict[str, Any]):
-    validate_task(payload)  # Теперь эта функция работает правильно
 
-    now = datetime.datetime.now().isoformat()
+@app.post("/tasks", status_code=status.HTTP_201_CREATED, response_model=TaskResponse)
+def create_task(payload: TaskCreate):
+    """Создание задачи через API с Pydantic валидацией"""
+
+    now = datetime.now().isoformat()
     task = Task(
-        title=payload["title"].strip(),
-        details=payload.get("details"),
-        is_done=payload.get("is_done", False),
-        priority=payload.get("priority", 1),
-        due_date=payload.get("due_date"),
+        title=payload.title.strip(),
+        details=payload.details,
+        is_done=payload.is_done,
+        priority=payload.priority,
+        due_date=payload.due_date,
         created_at=now,
         updated_at=None
     )
@@ -221,30 +263,32 @@ def create_task(payload: Dict[str, Any]):
         session.commit()
         session.refresh(task)
 
-    return task.to_dict()
+    return task
 
-@app.put("/tasks/{task_id}")
-def update_task(task_id: int, payload: Dict[str, Any]):
+
+@app.put("/tasks/{task_id}", response_model=TaskResponse)
+def update_task(task_id: int, payload: TaskUpdate):
+    """Обновление задачи через API с Pydantic валидацией"""
     with Session(engine) as session:
         task = session.get(Task, task_id)
         if not task:
             raise HTTPException(404, "Задача не нашлась")
 
-        # мердж и валидация
-        merged = task.to_dict() | payload
-        validate_task(merged)
+        # Обновляем только те поля, которые переданы в payload
+        update_data = payload.model_dump(exclude_unset=True)
 
-        task.title = merged["title"].strip()
-        task.details = merged["details"]
-        task.is_done = merged["is_done"]
-        task.priority = merged["priority"]
-        task.due_date = merged["due_date"]
-        task.updated_at = datetime.datetime.now().isoformat()
+        for field, value in update_data.items():
+            if value is not None:  # Позволяет очистить поле, если передано None
+                setattr(task, field, value)
+            elif field in ["details", "due_date"]:  # Поля, которые можно очистить
+                setattr(task, field, None)
 
+        task.updated_at = datetime.now().isoformat()
         session.commit()
         session.refresh(task)
 
-    return task.to_dict()
+    return task
+
 
 @app.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_task(task_id: int = Path(ge=1)):
