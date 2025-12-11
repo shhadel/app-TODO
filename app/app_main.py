@@ -18,11 +18,7 @@ Base = declarative_base()
 
 templates = Jinja2Templates(directory="templates")
 
-
-# Pydantic модели для валидации данных
-
 class TaskBase(BaseModel):
-    """Базовая модель задачи с общими полями"""
     title: str = Field(..., min_length=3, max_length=200, description="Название задачи")
     details: Optional[str] = Field(None, max_length=1000, description="Подробное описание")
     priority: int = Field(1, ge=1, le=3, description="Приоритет (1-3)")
@@ -33,7 +29,6 @@ class TaskBase(BaseModel):
     def validate_due_date(cls, v):
         if v is not None:
             try:
-                # Пробуем преобразовать строку в datetime
                 datetime.fromisoformat(v.replace('Z', '+00:00'))
             except ValueError:
                 raise ValueError('Некорректный формат даты. Используйте ISO 8601')
@@ -41,12 +36,10 @@ class TaskBase(BaseModel):
 
 
 class TaskCreate(TaskBase):
-    """Модель для создания новой задачи"""
     is_done: bool = Field(False, description="Статус выполнения")
 
 
 class TaskUpdate(BaseModel):
-    """Модель для обновления задачи (все поля опциональны)"""
     title: Optional[str] = Field(None, min_length=3, max_length=200)
     details: Optional[str] = Field(None, max_length=1000)
     is_done: Optional[bool] = None
@@ -65,7 +58,6 @@ class TaskUpdate(BaseModel):
 
 
 class TaskResponse(BaseModel):
-    """Модель для ответа API (чтение данных)"""
     model_config = ConfigDict(from_attributes=True)  # Позволяет создавать из SQLAlchemy объектов
 
     id: int
@@ -77,8 +69,6 @@ class TaskResponse(BaseModel):
     created_at: str
     updated_at: Optional[str]
 
-
-# SQLAlchemy модель (остаётся без изменений)
 class Task(Base):
     __tablename__ = "tasks"
 
@@ -103,18 +93,12 @@ class Task(Base):
             "updated_at": self.updated_at,
         }
 
-
-# Создаём таблицу, если нет
 Base.metadata.create_all(engine)
 
 app = FastAPI(title="TODO list")
 
-
-# Убираем старую функцию validate_task, так как её заменяют Pydantic модели
-
 @app.get("/", response_class=HTMLResponse)
 def read_root(request: Request):
-    """Главная страница с списком задач"""
     with Session(engine) as session:
         stmt = select(Task).order_by(Task.created_at.desc())
         tasks = session.scalars(stmt).all()
@@ -133,8 +117,6 @@ def create_task_from_form(
         priority: int = Form(1),
         due_date: str = Form(None)
 ):
-    """Создание задачи из формы"""
-    # Используем Pydantic модель для валидации
     task_data = TaskCreate(
         title=title,
         details=details,
@@ -163,7 +145,6 @@ def create_task_from_form(
 
 @app.post("/tasks/{task_id}/toggle", response_class=RedirectResponse)
 def toggle_task(task_id: int):
-    """Переключение статуса выполнения задачи"""
     with Session(engine) as session:
         task = session.get(Task, task_id)
         if task:
@@ -176,7 +157,6 @@ def toggle_task(task_id: int):
 
 @app.post("/tasks/{task_id}/delete", response_class=RedirectResponse)
 def delete_task_from_form(task_id: int):
-    """Удаление задачи из формы"""
     with Session(engine) as session:
         task = session.get(Task, task_id)
         if task:
@@ -205,7 +185,6 @@ def list_tasks(
 ):
     with Session(engine) as session:
         stmt = select(Task)
-
         # фильтры
         if q:
             ql = f"%{q.lower()}%"
@@ -231,7 +210,7 @@ def list_tasks(
         stmt = stmt.offset(offset).limit(limit)
         tasks = session.scalars(stmt).all()
 
-        return tasks  # Pydantic автоматически преобразует через response_model
+        return tasks
 
 
 @app.get("/tasks/{task_id}", response_model=TaskResponse)
@@ -245,8 +224,6 @@ def get_task(task_id: int = Path(ge=1)):
 
 @app.post("/tasks", status_code=status.HTTP_201_CREATED, response_model=TaskResponse)
 def create_task(payload: TaskCreate):
-    """Создание задачи через API с Pydantic валидацией"""
-
     now = datetime.now().isoformat()
     task = Task(
         title=payload.title.strip(),
@@ -268,19 +245,17 @@ def create_task(payload: TaskCreate):
 
 @app.put("/tasks/{task_id}", response_model=TaskResponse)
 def update_task(task_id: int, payload: TaskUpdate):
-    """Обновление задачи через API с Pydantic валидацией"""
     with Session(engine) as session:
         task = session.get(Task, task_id)
         if not task:
             raise HTTPException(404, "Задача не нашлась")
 
-        # Обновляем только те поля, которые переданы в payload
         update_data = payload.model_dump(exclude_unset=True)
 
         for field, value in update_data.items():
-            if value is not None:  # Позволяет очистить поле, если передано None
+            if value is not None:
                 setattr(task, field, value)
-            elif field in ["details", "due_date"]:  # Поля, которые можно очистить
+            elif field in ["details", "due_date"]:
                 setattr(task, field, None)
 
         task.updated_at = datetime.now().isoformat()
